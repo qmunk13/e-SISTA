@@ -1,0 +1,6 @@
+{
+  "name": "e-SISTA",
+  "description": "SISTA Rombongan Belajar Karang Taruna Kecamatan Tambora (Paket A, B, C).",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

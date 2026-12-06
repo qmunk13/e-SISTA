@@ -1,0 +1,632 @@
+/**
+ * SISTEM VOTING DIGITAL - GOOGLE APPS SCRIPT BACKEND
+ * Versi ini dirancang untuk bekerja dengan google.script.run
+ * dan menyajikan HTML secara langsung dari skrip.
+ */
+
+// ================================
+// KONFIGURASI (Tidak ada perubahan)
+// ================================
+const SPREADSHEET_ID = '1DwtBAOsTqZaCu4Wu-3PZp6cpO5AUaHQK8exeTAj8L9E'; // Ganti dengan ID Spreadsheet Anda
+const DRIVE_FOLDER_ID = '1mUNl-_AgJgmc0WsVaxD1y8gko5REsX3Y'; // Ganti dengan ID Folder Drive Anda
+const SHEET_NAMES = {
+  USERS: 'Users',
+  KANDIDAT: 'Kandidat',
+  VOTING: 'Voting'
+};
+// ================================
+// FUNGSI UTAMA WEB APP
+// ================================
+
+/**
+ * [PENTING] Fungsi ini sekarang menjadi satu-satunya pintu masuk
+ * untuk menampilkan halaman web Anda.
+ */
+function doGet() {
+  return HtmlService.createHtmlOutputFromFile("index")
+    .setTitle("VOTTING")
+    .addMetaTag("viewport", "width=device-width, initial-scale=1.0")
+    .setXFrameOptionsMode(HtmlService.XFrameOptionsMode.ALLOWALL)
+    .setFaviconUrl('https://cdn-icons-png.freepik.com/512/9809/9809609.png');
+}
+
+function include(filename) {
+  return HtmlService.createHtmlOutputFromFile(filename).getContent();
+}
+
+// ================================
+// FUNGSI DATABASE (Tidak ada perubahan)
+// ================================
+
+function getSpreadsheet() {
+  try {
+    return SpreadsheetApp.openById(SPREADSHEET_ID);
+  } catch (error) {
+    throw new Error('Tidak dapat mengakses spreadsheet. Pastikan SPREADSHEET_ID sudah benar.');
+  }
+}
+
+function getSheet(sheetName) {
+  const spreadsheet = getSpreadsheet();
+  let sheet = spreadsheet.getSheetByName(sheetName);
+  if (!sheet) {
+    sheet = spreadsheet.insertSheet(sheetName);
+    if (sheetName === SHEET_NAMES.USERS) {
+      sheet.getRange(1, 1, 1, 3).setValues([
+        ['email', 'password', 'role']
+      ]);
+    } else if (sheetName === SHEET_NAMES.KANDIDAT) {
+      sheet.getRange(1, 1, 1, 4).setValues([
+        ['id', 'nama', 'deskripsi', 'foto']
+      ]);
+    } else if (sheetName === SHEET_NAMES.VOTING) {
+      sheet.getRange(1, 1, 1, 3).setValues([
+        ['email', 'candidateId', 'timestamp']
+      ]);
+    }
+  }
+  return sheet;
+}
+
+// ================================
+// FUNGSI-FUNGSI YANG DIPANGGIL DARI FRONTEND
+// ================================
+
+/**
+ * Menangani proses login.
+ */
+function handleLogin(email, password) {
+  try {
+    const usersSheet = getSheet(SHEET_NAMES.USERS);
+    const data = usersSheet.getDataRange().getValues();
+    for (let i = 1; i < data.length; i++) {
+      const row = data[i];
+      if (row[0] === email && row[1] === password) {
+        return {
+          success: true,
+          user: {
+            email: row[0],
+            role: row[2]
+          }
+        };
+      }
+    }
+    return {
+      success: false,
+      message: 'Email atau password salah!'
+    };
+  } catch (error) {
+    return {
+      success: false,
+      message: 'Error saat login: ' + error.toString()
+    };
+  }
+}
+
+/**
+ * Mendapatkan semua kandidat.
+ */
+function getCandidates() {
+  try {
+    const sheet = getSheet(SHEET_NAMES.KANDIDAT);
+    const data = sheet.getDataRange().getValues();
+    const candidates = [];
+    for (let i = 1; i < data.length; i++) {
+      const row = data[i];
+      if (row[0]) {
+        candidates.push({
+          id: row[0],
+          nama: row[1],
+          deskripsi: row[2],
+          foto: row[3] || 'https://via.placeholder.com/400x300'
+        });
+      }
+    }
+    return {
+      success: true,
+      data: candidates
+    };
+  } catch (error) {
+    return {
+      success: false,
+      message: 'Error mendapatkan kandidat: ' + error.toString()
+    };
+  }
+}
+
+/**
+ * Menambah kandidat baru.
+ */
+function addCandidate(nama, deskripsi, fileData) {
+  try {
+    const sheet = getSheet(SHEET_NAMES.KANDIDAT);
+    let fotoDataUrl = 'https://via.placeholder.com/400x300';
+
+    if (fileData && fileData.base64Data) {
+      fotoDataUrl = `data:${fileData.mimeType};base64,${fileData.base64Data}`;
+    }
+
+    const data = sheet.getDataRange().getValues();
+    let maxId = 0;
+    for (let i = 1; i < data.length; i++) {
+      if (data[i][0] > maxId) {
+        maxId = data[i][0];
+      }
+    }
+    const newId = maxId + 1;
+    sheet.appendRow([newId, nama, deskripsi, fotoDataUrl]);
+    return {
+      success: true,
+      message: 'Kandidat berhasil ditambahkan!'
+    };
+  } catch (error) {
+    return {
+      success: false,
+      message: 'Error menambah kandidat: ' + error.toString()
+    };
+  }
+}
+
+/**
+ * Mendapatkan semua data voting.
+ */
+function getVotes() {
+  try {
+    const sheet = getSheet(SHEET_NAMES.VOTING);
+    const data = sheet.getDataRange().getValues();
+    const votes = [];
+    for (let i = 1; i < data.length; i++) {
+      const row = data[i];
+      if (row[0]) {
+        let timestampValue = row[2];
+        if (timestampValue && timestampValue instanceof Date) {
+          timestampValue = timestampValue.toISOString();
+        }
+        votes.push({
+          email: row[0],
+          candidateId: row[1],
+          timestamp: timestampValue
+        });
+      }
+    }
+    return {
+      success: true,
+      data: votes
+    };
+  } catch (error) {
+    return {
+      success: false,
+      message: 'Error mendapatkan votes: ' + error.toString()
+    };
+  }
+}
+
+/**
+ * Menyimpan data vote baru.
+ */
+function submitVote(email, candidateId) {
+  try {
+    const sheet = getSheet(SHEET_NAMES.VOTING);
+    const data = sheet.getDataRange().getValues();
+    for (let i = 1; i < data.length; i++) {
+      if (data[i][0] === email) {
+        return {
+          success: false,
+          message: 'Anda sudah memilih sebelumnya!'
+        };
+      }
+    }
+    const timezone = getSpreadsheet().getSpreadsheetTimeZone();
+    const timestamp = Utilities.formatDate(new Date(), timezone, 'yyyy-MM-dd HH:mm:ss');
+    sheet.appendRow([email, candidateId, timestamp]);
+    return {
+      success: true,
+      message: 'Vote berhasil disimpan!'
+    };
+  } catch (error) {
+    return {
+      success: false,
+      message: 'Error submit vote: ' + error.toString()
+    };
+  }
+}
+
+/**
+ * Menghapus seorang kandidat.
+ */
+function deleteCandidate(candidateId) {
+  try {
+    const sheet = getSheet(SHEET_NAMES.KANDIDAT);
+    const data = sheet.getDataRange().getValues();
+    for (let i = 1; i < data.length; i++) {
+      if (data[i][0] == candidateId) {
+        sheet.deleteRow(i + 1);
+        deleteVotesForCandidate(candidateId);
+        return {
+          success: true,
+          message: 'Kandidat berhasil dihapus!'
+        };
+      }
+    }
+    return {
+      success: false,
+      message: 'Kandidat tidak ditemukan!'
+    };
+  } catch (error) {
+    return {
+      success: false,
+      message: 'Error menghapus kandidat: ' + error.toString()
+    };
+  }
+}
+
+/**
+ * Menghapus semua data voting.
+ */
+function resetAllVotes() {
+  try {
+    const sheet = getSheet(SHEET_NAMES.VOTING);
+    sheet.clear();
+    sheet.getRange(1, 1, 1, 3).setValues([
+      ['email', 'candidateId', 'timestamp']
+    ]);
+    return {
+      success: true,
+      message: 'Semua votes berhasil direset!'
+    };
+  } catch (error) {
+    return {
+      success: false,
+      message: 'Error reset votes: ' + error.toString()
+    };
+  }
+}
+
+/**
+ * Helper function untuk menghapus vote terkait kandidat.
+ */
+function deleteVotesForCandidate(candidateId) {
+  try {
+    const sheet = getSheet(SHEET_NAMES.VOTING);
+    const data = sheet.getDataRange().getValues();
+    for (let i = data.length - 1; i >= 1; i--) {
+      if (data[i][1] == candidateId) {
+        sheet.deleteRow(i + 1);
+      }
+    }
+  } catch (error) {
+    Logger.log('Error deleting votes for candidate: ' + error.toString());
+  }
+}
+
+/**
+ * Memperbarui data seorang kandidat.
+ */
+function updateCandidate(candidateData) {
+  try {
+    if (!candidateData || !candidateData.id) {
+      return {
+        success: false,
+        message: 'ID Kandidat tidak valid.'
+      };
+    }
+
+    const sheet = getSheet(SHEET_NAMES.KANDIDAT);
+    const data = sheet.getDataRange().getValues();
+    for (let i = 1; i < data.length; i++) {
+      if (data[i][0] == candidateData.id) {
+        sheet.getRange(i + 1, 2, 1, 2).setValues([
+          [
+            candidateData.nama,
+            candidateData.deskripsi
+          ]
+        ]);
+        if (candidateData.foto) {
+          sheet.getRange(i + 1, 4).setValue(candidateData.foto);
+        }
+
+        return {
+          success: true,
+          message: 'Kandidat berhasil diperbarui!'
+        };
+      }
+    }
+
+    return {
+      success: false,
+      message: 'Kandidat dengan ID tersebut tidak ditemukan.'
+    };
+  } catch (error) {
+    return {
+      success: false,
+      message: 'Error memperbarui kandidat: ' + error.toString()
+    };
+  }
+}
+
+/**
+ * Mendapatkan semua data pengguna/pemilih.
+ */
+function getUsers() {
+  try {
+    const sheet = getSheet(SHEET_NAMES.USERS);
+    const data = sheet.getDataRange().getValues();
+    const users = [];
+    for (let i = 1; i < data.length; i++) {
+      const row = data[i];
+      if (row[0]) {
+        users.push({
+          email: row[0],
+          role: row[2]
+        });
+      }
+    }
+    return {
+      success: true,
+      data: users
+    };
+  } catch (error) {
+    return {
+      success: false,
+      message: 'Error mendapatkan data users: ' + error.toString()
+    };
+  }
+}
+
+// ================================
+// FUNGSI BARU DAN YANG DIPERBARUI
+// ================================
+
+/**
+ * Menambah pengguna baru.
+ */
+function addUser(email, password, role) {
+  try {
+    const sheet = getSheet(SHEET_NAMES.USERS);
+    const data = sheet.getDataRange().getValues();
+    for (let i = 1; i < data.length; i++) {
+      if (data[i][0].toLowerCase() === email.toLowerCase()) {
+        return {
+          success: false,
+          message: 'Email sudah terdaftar. Gunakan email lain.'
+        };
+      }
+    }
+    sheet.appendRow([email, password, role]);
+    return {
+      success: true,
+      message: 'Pengguna baru berhasil ditambahkan!'
+    };
+  } catch (error) {
+    return {
+      success: false,
+      message: 'Gagal menambah pengguna: ' + error.toString()
+    };
+  }
+}
+
+/**
+ * [DIPERBARUI] Memperbarui data pengguna (email, role, dan password).
+ */
+function updateUser(formData) {
+  const {
+    originalEmail,
+    email,
+    role,
+    newPassword
+  } = formData;
+
+  try {
+    const sheet = getSheet(SHEET_NAMES.USERS);
+    const data = sheet.getDataRange().getValues();
+
+    // Jika email diubah, cek dulu apakah email baru sudah ada
+    if (originalEmail !== email) {
+      for (let i = 1; i < data.length; i++) {
+        if (data[i][0].toLowerCase() === email.toLowerCase()) {
+          return {
+            success: false,
+            message: 'Email baru (' + email + ') sudah digunakan oleh pengguna lain.'
+          };
+        }
+      }
+    }
+
+    // Cari pengguna berdasarkan email asli dan update datanya
+    for (let i = 1; i < data.length; i++) {
+      if (data[i][0] === originalEmail) {
+        // Update email
+        sheet.getRange(i + 1, 1).setValue(email);
+        // Update password jika diisi
+        if (newPassword) {
+          sheet.getRange(i + 1, 2).setValue(newPassword);
+        }
+        // Update role
+        sheet.getRange(i + 1, 3).setValue(role);
+
+        // Jika email berubah, update juga di sheet Voting
+        if (originalEmail !== email) {
+          updateVotesForUserEmail(originalEmail, email);
+        }
+
+        return {
+          success: true,
+          message: 'Data pengguna berhasil diperbarui!'
+        };
+      }
+    }
+    return {
+      success: false,
+      message: 'Pengguna dengan email tersebut tidak ditemukan.'
+    };
+  } catch (error) {
+    return {
+      success: false,
+      message: 'Gagal memperbarui pengguna: ' + error.toString()
+    };
+  }
+}
+
+
+/**
+ * Menghapus pengguna.
+ */
+function deleteUser(email) {
+  try {
+    const sheet = getSheet(SHEET_NAMES.USERS);
+    const data = sheet.getDataRange().getValues();
+    for (let i = 1; i < data.length; i++) {
+      if (data[i][0] === email) {
+        sheet.deleteRow(i + 1);
+        deleteVotesForUser(email);
+        return {
+          success: true,
+          message: 'Pengguna berhasil dihapus!'
+        };
+      }
+    }
+    return {
+      success: false,
+      message: 'Pengguna tidak ditemukan!'
+    };
+  } catch (error) {
+    return {
+      success: false,
+      message: 'Gagal menghapus pengguna: ' + error.toString()
+    };
+  }
+}
+
+/**
+ * Helper function untuk menghapus vote terkait pengguna.
+ */
+function deleteVotesForUser(email) {
+  try {
+    const sheet = getSheet(SHEET_NAMES.VOTING);
+    const data = sheet.getDataRange().getValues();
+    for (let i = data.length - 1; i >= 1; i--) {
+      if (data[i][0] === email) {
+        sheet.deleteRow(i + 1);
+      }
+    }
+  } catch (error) {
+    Logger.log('Gagal menghapus suara milik pengguna: ' + error.toString());
+  }
+}
+
+/**
+ * [BARU] Helper function untuk mengupdate email di sheet voting.
+ */
+function updateVotesForUserEmail(oldEmail, newEmail) {
+  try {
+    const sheet = getSheet(SHEET_NAMES.VOTING);
+    const data = sheet.getDataRange().getValues();
+    for (let i = data.length - 1; i >= 1; i--) {
+      if (data[i][0] === oldEmail) {
+        sheet.getRange(i + 1, 1).setValue(newEmail);
+      }
+    }
+  } catch (error) {
+    Logger.log('Gagal memperbarui email di data suara: ' + error.toString());
+  }
+}
+
+
+/**
+ * [BARU] Mengganti password untuk pengguna yang sedang login.
+ */
+function changePassword(email, currentPassword, newPassword) {
+  try {
+    const sheet = getSheet(SHEET_NAMES.USERS);
+    const data = sheet.getDataRange().getValues();
+    for (let i = 1; i < data.length; i++) {
+      if (data[i][0] === email) {
+        // Cek apakah password saat ini cocok
+        if (data[i][1] === currentPassword) {
+          // Update ke password baru
+          sheet.getRange(i + 1, 2).setValue(newPassword);
+          return {
+            success: true,
+            message: 'Password berhasil diubah!'
+          };
+        } else {
+          return {
+            success: false,
+            message: 'Password saat ini yang Anda masukkan salah.'
+          };
+        }
+      }
+    }
+    return {
+      success: false,
+      message: 'Akun pengguna tidak ditemukan.'
+    };
+  } catch (error) {
+    return {
+      success: false,
+      message: 'Gagal mengubah password: ' + error.toString()
+    };
+  }
+}
+
+/**
+ * [BARU] Mengirim password saat ini ke email pengguna.
+ */
+function sendCurrentPasswordToEmail(email) {
+  try {
+    const sheet = getSheet(SHEET_NAMES.USERS);
+    const data = sheet.getDataRange().getValues();
+
+    for (let i = 1; i < data.length; i++) {
+      if (data[i][0].toLowerCase() === email.toLowerCase()) {
+        const currentPassword = data[i][1];
+        
+        const subject = "Informasi Password Anda - Sistem Voting Digital";
+        const body = `
+          <p>Halo,</p>
+          <p>Sesuai dengan permintaan Anda, berikut adalah informasi password Anda saat ini untuk login ke Sistem Voting Digital:</p>
+          <p style="font-size: 18px; font-weight: bold; color: #333; background-color: #f2f2f2; padding: 10px; border-radius: 5px;">
+            ${currentPassword}
+          </p>
+          <p>Harap jaga kerahasiaan informasi ini dan segera ganti password Anda setelah berhasil login untuk keamanan.</p>
+          <p>Terima kasih.</p>
+        `;
+
+        // Menggunakan opsi htmlBody untuk mengirim email format HTML
+        MailApp.sendEmail({
+          to: email,
+          subject: subject,
+          htmlBody: body
+        });
+
+        return {
+          success: true,
+          message: 'Password berhasil dikirim ke email pengguna.'
+        };
+      }
+    }
+
+    return {
+      success: false,
+      message: 'Pengguna dengan email tersebut tidak ditemukan.'
+    };
+
+  } catch (error) {
+    return {
+      success: false,
+      message: 'Gagal mengirim email: ' + error.toString()
+    };
+  }
+}
+
+function setupEmailPermission() {
+  try {
+    // Baris ini akan menyebabkan Google meminta izin MailApp
+    MailApp.sendEmail(Session.getActiveUser().getEmail(), "Tes Izin Email", "Ini adalah email tes untuk memastikan izin berjalan.");
+    Logger.log("Izin email berhasil diberikan dan dikonfigurasi.");
+  } catch (e) {
+    // Error akan muncul di sini jika izin belum diberikan, itu normal.
+    // Yang penting adalah jendela pop-up otorisasi muncul.
+    Logger.log("Memicu permintaan otorisasi. Mohon selesaikan proses otorisasi. Error: " + e.message);
+  }
+}
